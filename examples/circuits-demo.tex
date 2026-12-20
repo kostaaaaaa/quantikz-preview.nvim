@@ -1,0 +1,78 @@
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{quantikz}
+
+% How to try it: put the cursor anywhere inside a quantikz block.
+% quantikz-preview shows the circuit in a float at the top or bottom of the
+% window and redraws it as you type, in insert mode too; the cell under the
+% cursor is outlined. Problems are marked in the drawing and reported as
+% diagnostics (see the "mistakes" section). :Quantikz export writes the
+% circuit under the cursor to an SVG file.
+
+\begin{document}
+
+\section{Working circuits}
+
+An equation; quantikz-preview leaves everything outside quantikz alone:
+\[
+  \ket{\Phi^+} = \frac{1}{\sqrt{2}} \bigl( \ket{00} + \ket{11} \bigr)
+\]
+
+Bell state:
+\begin{quantikz}
+\lstick{$\ket{0}$} & \gate{H} & \ctrl{1} & \meter{} \\
+\lstick{$\ket{0}$} & \qw      & \targ{}  & \meter{}
+\end{quantikz}
+
+Three-qubit quantum Fourier transform. The controls point up to the gate they
+act on (\verb|\ctrl{-1}| means one wire up):
+\begin{quantikz}
+\lstick{$q_0$} & \gate{H} & \gate{R_2} & \gate{R_3} & \qw      & \qw        & \qw      & \swap{2} & \qw \\
+\lstick{$q_1$} & \qw      & \ctrl{-1}  & \qw        & \gate{H} & \gate{R_2} & \qw      & \qw      & \qw \\
+\lstick{$q_2$} & \qw      & \qw        & \ctrl{-2}  & \qw      & \ctrl{-1}  & \gate{H} & \targX{} & \qw
+\end{quantikz}
+
+A two-qubit gate, drawn across wires with \verb|\gate[2]|:
+\begin{quantikz}
+\lstick{$a$} & \gate{H} & \gate[2]{U(\theta)} & \ctrl{1} & \qw \\
+\lstick{$b$} & \qw      &                     & \gate{Z} & \qw
+\end{quantikz}
+
+\section{Mistakes that still produce a picture}
+
+Each circuit below should be the same as this one:
+\begin{quantikz}
+\lstick{$q_0$} & \gate{H} & \ctrl{1} & \gate{R_z(\theta)} & \ctrl{2} & \meter{} \\
+\lstick{$q_1$} & \qw      & \targ{}  & \ctrl{1}           & \qw      & \meter{} \\
+\lstick{$q_2$} & \qw      & \qw      & \targ{}            & \targ{}  & \meter{}
+\end{quantikz}
+
+% Mistake 1: q_2 is missing one empty cell ("\qw &"). LaTeX reports NO error.
+% The rest of q_2 shifts one column left: a target appears with no control,
+% and the control line from q_0 lands on q_2's meter. quantikz-preview warns about
+% all three (yellow in the drawing).
+\begin{quantikz}
+\lstick{$q_0$} & \gate{H} & \ctrl{1} & \gate{R_z(\theta)} & \ctrl{2} & \meter{} \\
+\lstick{$q_1$} & \qw      & \targ{}  & \ctrl{1}           & \qw      & \meter{} \\
+\lstick{$q_2$} & \qw      & \targ{}            & \targ{}  & \meter{}
+\end{quantikz}
+
+% Mistake 2: \gaet instead of \gate. LaTeX only logs an error and still draws
+% R_z(theta) as loose text. quantikz-preview reports "did you mean \gate?" and
+% draws the cell in red.
+\begin{quantikz}
+\lstick{$q_0$} & \gate{H} & \ctrl{1} & \gaet{R_z(\theta)} & \ctrl{2} & \meter{} \\
+\lstick{$q_1$} & \qw      & \targ{}  & \ctrl{1}           & \qw      & \meter{} \\
+\lstick{$q_2$} & \qw      & \qw      & \targ{}            & \targ{}  & \meter{}
+\end{quantikz}
+
+% Mistake 3: \ctrl{3} points past the last wire (there are only 3 qubits).
+% LaTeX logs an error and draws a slanted line; quantikz-preview reports the bad
+% row number and the target that is left with no control.
+\begin{quantikz}
+\lstick{$q_0$} & \gate{H} & \ctrl{1} & \gate{R_z(\theta)} & \ctrl{3} & \meter{} \\
+\lstick{$q_1$} & \qw      & \targ{}  & \ctrl{1}           & \qw      & \meter{} \\
+\lstick{$q_2$} & \qw      & \qw      & \targ{}            & \targ{}  & \meter{}
+\end{quantikz}
+
+\end{document}

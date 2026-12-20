@@ -1,0 +1,151 @@
+*quantikz-preview.txt*  Live preview and checks for quantikz circuits
+
+==============================================================================
+CONTENTS                                           *quantikz-preview-contents*
+
+  1. Introduction ............................ |quantikz-preview-intro|
+  2. Requirements ............................ |quantikz-preview-requirements|
+  3. Setup ................................... |quantikz-preview-setup|
+  4. Commands ................................ |quantikz-preview-commands|
+  5. Export .................................. |quantikz-preview-export|
+  6. Lua functions ........................... |quantikz-preview-lua|
+  7. Limits .................................. |quantikz-preview-limits|
+
+==============================================================================
+1. INTRODUCTION                                       *quantikz-preview-intro*
+
+quantikz-preview draws quantikz quantum circuits while you write LaTeX, with
+its own renderer instead of TeX, so a redraw takes milliseconds.
+
+Preview ~
+Put the cursor inside a `quantikz` environment and the circuit appears in a
+float at the top or bottom of the window, whichever side is away from the
+circuit. The float stays on its side until an edit or a scroll puts the
+circuit under it, then moves to the other edge. The cell under the cursor is
+outlined, and its column is shaded.
+
+Checks ~
+Every circuit in the file is checked as you type: a missing cell, two gates
+in one cell, a typo in a command name, a control pointing past the last wire,
+a target nothing connects to, and more. Problems are reported with
+|vim.diagnostic| (source "quantikz") and marked in the drawing.
+
+Export ~
+|:Quantikz| export writes the circuit under the cursor to an SVG, PDF or PNG
+file. See |quantikz-preview-export|.
+
+==============================================================================
+2. REQUIREMENTS                                *quantikz-preview-requirements*
+
+- Neovim 0.10 or newer.
+- Python 3 with pycairo and matplotlib 3.8 or newer (older versions can't
+  typeset text labels). The `python` option picks the Python to use.
+- For the preview: kitty or Ghostty (the kitty graphics protocol with Unicode
+  placeholders). tmux works; `allow-passthrough` is turned on for you. The
+  checks and the export work in any terminal.
+
+==============================================================================
+3. SETUP                                              *quantikz-preview-setup*
+
+With lazy.nvim: >lua
+    {
+      "kostaaaaaa/quantikz-preview.nvim",
+      ft = { "tex", "plaintex" },
+      opts = {},
+    }
+<
+Otherwise: >lua
+    require("quantikz-preview").setup({})
+<
+The plugin attaches to buffers with the filetype tex, plaintex or latex.
+
+                                                    *quantikz-preview-options*
+Options, with their defaults: >lua
+    {
+      python = nil,        -- nil: /usr/bin/python3, else python3 on $PATH
+      scale = 1.0,         -- 1.0 makes labels about as tall as your text
+      max_height = 0.45,   -- the float's height, at most, as a fraction of
+                           -- the window's
+      debounce = 25,       -- ms after a keystroke before redrawing
+      lint_debounce = 120, -- ms after a keystroke before re-checking
+      diagnostics = true,
+      preview = true,
+      hide_snacks_math = true,
+      export = {
+        format = "svg",    -- for a path without an extension
+        scale = 1.0,       -- 1.0 makes gate labels about 12 pt tall
+        density = 3,       -- PNG only: pixels per point
+        fg = "#000000",
+        background = nil,  -- nil: transparent
+      },
+    }
+<
+`hide_snacks_math`: snacks.nvim's image module previews every `$...$` under
+the cursor in a float of its own. While the circuit preview is on, this keeps
+snacks quiet inside circuits, where labels such as `$q_0$` would otherwise
+open a second float. Equations elsewhere are left to snacks.
+
+==============================================================================
+4. COMMANDS                                        *quantikz-preview-commands*
+
+                                                                   *:Quantikz*
+:Quantikz preview [{state}]
+    Turn the preview float on or off. {state} is on, off or toggle; without
+    it, toggle.
+
+:Quantikz diagnostics [{state}]
+    Turn the checks on or off. {state} is on, off or toggle; without it,
+    toggle.
+
+:Quantikz export [{file}]
+    Write the circuit under the cursor to {file}. See
+    |quantikz-preview-export|.
+
+:Quantikz status
+    Show the renderer's state, the last redraw's timing, and anything the
+    renderer printed to stderr.
+
+:Quantikz restart
+    Restart the renderer process.
+
+==============================================================================
+5. EXPORT                                            *quantikz-preview-export*
+
+The extension of {file} picks the format:
+
+  .svg .pdf   vector: lines are paths and labels are glyph outlines
+  .png        drawn at `export.density` pixels per point
+
+Without {file}, the circuit is written next to the .tex file as
+`<name>-circuit<n>.<format>`, where <n> counts the circuits from the top of
+the file. A {file} without an extension gets `export.format`.
+
+The whole circuit is drawn in `export.fg` on `export.background`
+(transparent by default), with gates filled white as quantikz draws them.
+The cursor's outline and the problem marks are left out. A circuit with
+errors is still written, with a warning.
+
+==============================================================================
+6. LUA FUNCTIONS                                        *quantikz-preview-lua*
+
+require("quantikz-preview").setup({opts})          *quantikz-preview.setup()*
+    Apply {opts} (see |quantikz-preview-options|) and attach to tex buffers.
+
+require("quantikz-preview").export({file})        *quantikz-preview.export()*
+    Same as `:Quantikz export {file}`. {file} may be nil. >lua
+    vim.keymap.set("n", "<leader>qe", function()
+      require("quantikz-preview").export()
+    end, { desc = "Export circuit" })
+<
+==============================================================================
+7. LIMITS                                             *quantikz-preview-limits*
+
+- It is a preview, not quantikz: the same grid, wires and connections, but
+  its own spacing and shapes. Check the final layout in the PDF.
+- Labels are typeset by matplotlib's mathtext. A label it can't typeset is
+  shown as plain text, with a hint-level diagnostic.
+- `\permute`, `\wave`, `\sliceallr`, `\makeebit` and a few rarer commands
+  are drawn as grey boxes.
+- Only macros defined in the same file are expanded.
+
+ vim:tw=78:ts=8:ft=help:norl:
