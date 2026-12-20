@@ -35,18 +35,10 @@ in cells and in labels.
 ## Requirements
 
 - Neovim 0.10 or newer.
-- Python 3 with `pycairo` and `matplotlib` 3.8 or newer (numpy and Pillow come with
-  matplotlib). An older matplotlib can't typeset text labels such as `\lstick{ancilla}`; the
-  plugin warns when it finds one.
-  - Arch: `pacman -S python-cairo python-matplotlib`
-  - Fedora: `dnf install python3-cairo python3-matplotlib`
-  - Debian, Ubuntu: `apt install python3-cairo python3-matplotlib`, if your release's
-    matplotlib is 3.8 or newer (`apt policy python3-matplotlib`). Ubuntu 24.04 and Debian 12
-    ship 3.6: there, use a virtualenv (below).
-  - macOS, or any system with an older matplotlib: install `cairo` and `pkg-config` (Homebrew,
-    or `apt install libcairo2-dev pkg-config`), then
-    `python3 -m venv ~/.venvs/quantikz && ~/.venvs/quantikz/bin/pip install pycairo matplotlib`,
-    and set the `python` option to `~/.venvs/quantikz/bin/python`.
+- Nothing else: the circuits are drawn by `quantikz-render`, a small program (about 3 MB, fonts
+  included) that comes with the plugin. It is downloaded from the plugin's GitHub release for
+  Linux and macOS on x86_64 and arm64 (with `curl`). On other systems, or on a checkout that
+  isn't a release, it is built with [cargo](https://rustup.rs) instead.
 - For the preview: kitty or Ghostty, which support the kitty graphics protocol's Unicode
   placeholders (WezTerm does not). tmux works with `allow-passthrough`, which is turned on
   automatically. Over SSH the image bytes are sent through the terminal. The checks and the
@@ -64,14 +56,16 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 }
 ```
 
-With any other plugin manager, add the repository and call
-`require("quantikz-preview").setup()`.
+lazy.nvim runs the plugin's `build.lua` when it installs or updates the plugin, and that
+installs the renderer. With any other plugin manager, add the repository, call
+`require("quantikz-preview").setup()`, and run `:Quantikz build` once after installing and after
+each update.
 
 Options, with their defaults:
 
 ```lua
 opts = {
-  python = nil,        -- Python with pycairo + matplotlib; nil uses /usr/bin/python3, else python3
+  binary = nil,        -- the renderer to run; nil uses the one :Quantikz build installed
   scale = 1.0,         -- drawing size; 1.0 makes labels about as tall as your text
   max_height = 0.45,   -- the float uses at most this fraction of the window height
   debounce = 25,       -- ms after a keystroke before redrawing
@@ -96,6 +90,7 @@ opts = {
 - `:Quantikz export [file]`: write the circuit under the cursor to a file (see below)
 - `:Quantikz status`: renderer state, the last redraw's timing, and renderer errors
 - `:Quantikz restart`: restart the renderer process
+- `:Quantikz build`: install the renderer again (download, or `cargo build --release`)
 
 For a mapping, call the Lua function:
 
@@ -128,7 +123,7 @@ buffer ──► lua/quantikz-preview/parser.lua ──► diagnostics
            (rows, cells, commands, checks)
                      │ circuit as JSON (one line)
                      ▼
-           python/circuit_render.py  (long-running; cairo + matplotlib mathtext)
+           quantikz-render  (src/, Rust; long-running; tiny-skia + RaTeX)
                      │ PNG, sized to whole terminal cells
                      ▼
            lua/quantikz-preview/float.lua + kitty.lua ──► float ──► kitty
@@ -139,17 +134,19 @@ buffer ──► lua/quantikz-preview/parser.lua ──► diagnostics
   builds a model of nodes, vertical lines and wire types, including `\setwiretype`,
   `\wireoverride` and `\cw`. Parsing all of a file's circuits takes a few milliseconds; an
   8 × 60 circuit takes about 3.5 ms.
-- **Renderer** (`circuit_render.py`). One process per Neovim, reading JSON requests on stdin. Gate
-  labels are typeset by matplotlib's mathtext in Computer Modern and cached. A small rewrite step
-  handles LaTeX that mathtext lacks, such as `\ket`, `\bra`, `\braket` and `\tfrac`. Gate boxes
-  clear what is behind them, like quantikz's white fill, but stay transparent on your background.
+- **Renderer** (`src/`). One process per Neovim, reading JSON requests on stdin. Gate labels are
+  typeset by [RaTeX](https://github.com/erweixin/RaTeX), a Rust port of KaTeX, in the KaTeX
+  fonts (Computer Modern), which are built into the binary, and cached as glyph outlines. A
+  small prelude adds what KaTeX lacks, such as `\ketbra`, `\proj` and the physics package's
+  `\braket{a}{b}`. Frames are drawn with tiny-skia; exports go through the same drawing code to
+  SVG and PDF. Gate boxes clear what is behind them, like quantikz's white fill, but stay
+  transparent on your background.
   A circuit wider than the window is first shrunk, by up to 25%. If it still doesn't fit, it is
   shown at full size, centred on the cursor's column, with badges counting the hidden columns.
-- **Speed.** Typical circuits redraw in 2–10 ms. An 8-qubit × 60-column circuit takes about 45 ms
-  (quantikz needs about 15 s for it). The first frame at a new size takes up to ~80 ms while its
-  labels are typeset. The renderer takes about 1 s to start; it is launched when you open a
-  `.tex` file that has a circuit, so it is usually ready before you reach one. Bursts of typing
-  are combined into one redraw, and the preview is left alone when the cursor moves within one
+- **Speed.** Typical circuits redraw in 1–5 ms. An 8-qubit × 60-column circuit takes about
+  17 ms (quantikz needs about 15 s for it). The renderer is ready a few milliseconds after it
+  starts; it is launched when you open a `.tex` file that has a circuit. Bursts of typing are
+  combined into one redraw, and the preview is left alone when the cursor moves within one
   cell.
 - **Display.** Each frame is a new PNG in `$XDG_RUNTIME_DIR` (RAM). It goes straight to kitty
   (`kitty.lua`), with no conversion step and no loading text. kitty reads the file itself, and
@@ -166,8 +163,8 @@ buffer ──► lua/quantikz-preview/parser.lua ──► diagnostics
 
 - **It's a preview, not quantikz.** It draws the same grid with the same wires and connections,
   but spacing and shapes are its own, so check final layout in the PDF. Labels go through
-  mathtext. If one can't be typeset, the preview shows plain text and adds a hint-level
-  diagnostic; LaTeX may still be fine with it.
+  KaTeX's rules (RaTeX). If one can't be typeset, the preview shows plain text and adds a
+  hint-level diagnostic; LaTeX may still be fine with it.
 - **Some quantikz commands are only placeholders:** `\permute`, `\wave`, `\sliceallr`,
   `\makeebit` and a few rarer ones are drawn as grey boxes, with a hint.
 - **Macros must be in the same file.** Macros from `\input`/`\usepackage` files aren't seen. A
@@ -186,13 +183,15 @@ as before. To turn this off, set `hide_snacks_math = false`.
 ## Tests
 
 ```sh
-tests/run.sh   # the parser and checks, the kitty display path, export, and the renderer
-PYTHON=~/.venvs/quantikz/bin/python tests/run.sh   # with another Python
+tests/run.sh   # the renderer (cargo test), the parser and checks, the kitty display path,
+               # export, and installing the renderer
 ```
 
-CI runs them on Neovim 0.10 with matplotlib 3.8 (the oldest supported), and on Neovim stable and
-nightly with the latest matplotlib.
+CI runs them on Neovim 0.10 (the oldest supported), stable and nightly. Pushing a `v*` tag builds
+the renderer for each platform and attaches it to the tag's GitHub release
+(`.github/workflows/release.yml`), which is where `build.lua` downloads it from.
 
 ## License
 
-MIT
+MIT. The renderer binary includes [RaTeX](https://github.com/erweixin/RaTeX) (MIT) and the KaTeX
+fonts (SIL Open Font License 1.1).

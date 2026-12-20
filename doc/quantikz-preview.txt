@@ -38,8 +38,11 @@ file. See |quantikz-preview-export|.
 2. REQUIREMENTS                                *quantikz-preview-requirements*
 
 - Neovim 0.10 or newer.
-- Python 3 with pycairo and matplotlib 3.8 or newer (older versions can't
-  typeset text labels). The `python` option picks the Python to use.
+- The renderer, `quantikz-render`, a small program that comes with the
+  plugin: lazy.nvim installs it, and |:Quantikz| build does it otherwise.
+  It is downloaded from the plugin's GitHub release (Linux and macOS, x86_64
+  and arm64; needs curl), or built with cargo when there is no release for
+  your checkout or machine. Nothing else is needed, TeX included.
 - For the preview: kitty or Ghostty (the kitty graphics protocol with Unicode
   placeholders). tmux works; `allow-passthrough` is turned on for you. The
   checks and the export work in any terminal.
@@ -54,15 +57,19 @@ With lazy.nvim: >lua
       opts = {},
     }
 <
-Otherwise: >lua
+lazy.nvim runs the plugin's build.lua after installing or updating it,
+which installs the renderer. With another plugin manager, call >lua
     require("quantikz-preview").setup({})
 <
+and run |:Quantikz| build once after installing, and after each update.
+
 The plugin attaches to buffers with the filetype tex, plaintex or latex.
 
                                                     *quantikz-preview-options*
 Options, with their defaults: >lua
     {
-      python = nil,        -- nil: /usr/bin/python3, else python3 on $PATH
+      binary = nil,        -- the renderer; nil: the one :Quantikz build
+                           -- installed (target/release/quantikz-render)
       scale = 1.0,         -- 1.0 makes labels about as tall as your text
       max_height = 0.45,   -- the float's height, at most, as a fraction of
                            -- the window's
@@ -108,6 +115,12 @@ open a second float. Equations elsewhere are left to snacks.
 :Quantikz restart
     Restart the renderer process.
 
+:Quantikz build
+    Install the renderer: download the binary from the GitHub release that
+    matches the plugin's checkout, or build it with cargo (`cargo build
+    --release`) when there is none. Runs in the background; the next redraw
+    uses the new renderer.
+
 ==============================================================================
 5. EXPORT                                            *quantikz-preview-export*
 
@@ -142,8 +155,10 @@ require("quantikz-preview").export({file})        *quantikz-preview.export()*
 
 - It is a preview, not quantikz: the same grid, wires and connections, but
   its own spacing and shapes. Check the final layout in the PDF.
-- Labels are typeset by matplotlib's mathtext. A label it can't typeset is
-  shown as plain text, with a hint-level diagnostic.
+- Labels are typeset by RaTeX, a Rust port of KaTeX, in KaTeX's Computer
+  Modern fonts. A label it can't typeset is shown as plain text, with a
+  hint-level diagnostic. `\braket{a}{b}`, `\ketbra` and `\proj` are read
+  the physics package's way.
 - `\permute`, `\wave`, `\sliceallr`, `\makeebit` and a few rarer commands
   are drawn as grey boxes.
 - Only macros defined in the same file are expanded.

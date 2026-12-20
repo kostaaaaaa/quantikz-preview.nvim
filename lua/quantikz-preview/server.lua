@@ -1,12 +1,15 @@
--- The long-running renderer process (python/circuit_render.py): one JSON line
--- per request and per reply. One request is in flight at a time; a newer
--- preview request replaces the waiting one, so a burst of typing is drawn once.
--- Exports (`keep`) queue separately and always run.
+-- The long-running renderer process (quantikz-render, built from src/): one
+-- JSON line per request and per reply. One request is in flight at a time; a
+-- newer preview request replaces the waiting one, so a burst of typing is
+-- drawn once. Exports (`keep`) queue separately and always run.
 
 local M = {}
 
 local root = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2))))
-M.script = root .. "/python/circuit_render.py"
+M.root = root
+
+-- requests and replies have this shape; quantikz-render reports its own
+M.PROTOCOL = 1
 
 local job ---@type integer?
 local ready = false
@@ -18,17 +21,14 @@ local queue = {} ---@type {payload: table, cb: fun(resp: table)}[] requests that
 local next_id = 0
 local failed_at ---@type integer?
 
-M.python = nil ---@type string?
+M.binary = nil ---@type string? a renderer of the user's choosing
 
-local function python()
-  if M.python then
-    return vim.fn.expand(M.python)
+--- The renderer: the `binary` option, else the one `:Quantikz build` made.
+function M.path()
+  if M.binary then
+    return vim.fn.expand(M.binary)
   end
-  -- the system Python: an active virtualenv may lack pycairo or matplotlib
-  if vim.fn.executable("/usr/bin/python3") == 1 then
-    return "/usr/bin/python3"
-  end
-  return "python3"
+  return require("quantikz-preview.build").binary(root)
 end
 
 local function send(payload, cb, keep)
@@ -61,10 +61,15 @@ local function on_line(line)
   end
   if msg.ready then
     ready = true
-    M.startup_ms = msg.ms
-    if type(msg.warning) == "string" then
+    M.startup_ms, M.version = msg.ms, msg.version
+    if msg.protocol ~= M.PROTOCOL then
       vim.schedule(function()
-        vim.notify("quantikz-preview: " .. msg.warning, vim.log.levels.WARN)
+        vim.notify(
+          ("quantikz-preview: the renderer (%s) doesn't match the plugin: run :Quantikz build"):format(
+            tostring(msg.version)
+          ),
+          vim.log.levels.WARN
+        )
       end)
     end
     flush_pending()
@@ -90,8 +95,18 @@ function M.start()
   if failed_at and vim.uv.now() - failed_at < 10000 then
     return false
   end
+  local bin = M.path()
+  if vim.fn.executable(bin) ~= 1 then
+    failed_at = vim.uv.now()
+    vim.notify(
+      "quantikz-preview: the circuit renderer isn't installed. Run :Quantikz build"
+        .. " (lazy.nvim does this when it installs the plugin).",
+      vim.log.levels.ERROR
+    )
+    return false
+  end
   ready, partial, stderr, inflight = false, "", {}, nil
-  local ok, id = pcall(vim.fn.jobstart, { python(), M.script }, {
+  local ok, id = pcall(vim.fn.jobstart, { bin }, {
     stdin = "pipe",
     on_stdout = function(id, data)
       if id ~= job then
@@ -141,7 +156,7 @@ function M.start()
   })
   if not ok or id <= 0 then
     failed_at = vim.uv.now()
-    vim.notify("quantikz-preview: could not start " .. python() .. " " .. M.script, vim.log.levels.ERROR)
+    vim.notify("quantikz-preview: could not start " .. bin, vim.log.levels.ERROR)
     return false
   end
   job = id
@@ -176,6 +191,7 @@ function M.stop()
     table.insert(lost, 1, inflight)
   end
   job, ready, inflight, pending, queue = nil, false, nil, nil, {}
+  failed_at = nil -- a restart (or a new build) may start it at once
   for _, q in ipairs(lost) do
     q.cb({ error = "the renderer was stopped" })
   end
@@ -185,8 +201,8 @@ function M.status()
   return {
     running = job ~= nil,
     ready = ready,
-    python = python(),
-    script = M.script,
+    binary = M.path(),
+    version = M.version,
     startup_ms = M.startup_ms,
     stderr = stderr,
   }

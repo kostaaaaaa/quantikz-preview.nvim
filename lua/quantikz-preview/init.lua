@@ -1,6 +1,6 @@
 -- quantikz-preview: live preview, checks and export for quantikz circuits.
--- parser.lua reads the circuits, python/circuit_render.py draws them (no TeX
--- run), and float.lua with kitty.lua puts the picture on screen.
+-- parser.lua reads the circuits, quantikz-render (src/, in Rust) draws them
+-- (no TeX run), and float.lua with kitty.lua puts the picture on screen.
 
 local M = {}
 
@@ -10,7 +10,7 @@ local preview = require("quantikz-preview.float")
 local kitty = require("quantikz-preview.kitty")
 
 M.config = {
-  python = nil, -- with pycairo and matplotlib; nil: /usr/bin/python3, else python3
+  binary = nil, -- the renderer to run; nil: the one :Quantikz build installed
   scale = 1.0, -- 1.0 makes gate labels about as tall as your text
   max_height = 0.45, -- of the window's height, at most
   -- ms after a keystroke before redrawing / re-checking
@@ -358,6 +358,40 @@ function M.export(path)
   end
 end
 
+--- Install the renderer again (download or cargo build), without blocking.
+function M.build()
+  local build = require("quantikz-preview.build")
+  local co = coroutine.create(function()
+    return build.run(server.root, function(msg)
+      notify(msg)
+    end)
+  end)
+  local timer = assert(vim.uv.new_timer())
+  timer:start(
+    0,
+    50,
+    vim.schedule_wrap(function()
+      if coroutine.status(co) ~= "suspended" then
+        return
+      end
+      local ok, done, msg = coroutine.resume(co)
+      if coroutine.status(co) ~= "dead" then
+        return
+      end
+      timer:stop()
+      timer:close()
+      if not ok then
+        notify("build failed: " .. tostring(done), vim.log.levels.ERROR)
+      elseif done then
+        server.stop() -- the next redraw starts the new renderer
+        notify(msg)
+      else
+        notify(msg, vim.log.levels.ERROR)
+      end
+    end)
+  )
+end
+
 -- ------------------------------------------------------------------ wiring
 
 local function debounced(buf, which, ms, fn)
@@ -490,6 +524,8 @@ local function command(args)
     vim.notify("quantikz-preview: diagnostics " .. (M.config.diagnostics and "on" or "off"))
   elseif sub == "export" then
     M.export(args.args:match("^%s*%S+%s+(.-)%s*$"))
+  elseif sub == "build" then
+    M.build()
   elseif sub == "restart" then
     close_preview()
     server.stop()
@@ -501,11 +537,11 @@ local function command(args)
         st.running and (st.ready and "ready" or "starting") or "stopped",
         st.startup_ms and (" (started in %d ms)"):format(st.startup_ms) or ""
       ),
-      "python: " .. st.python,
+      ("binary: %s%s"):format(st.binary, st.version and (" (" .. st.version .. ")") or ""),
       "images: " .. M.dir,
     }
     if M.last then
-      lines[#lines + 1] = ("last redraw: %.1f ms in Python, %.1f ms end to end, %dx%d px"):format(
+      lines[#lines + 1] = ("last redraw: %.1f ms in the renderer, %.1f ms end to end, %dx%d px"):format(
         M.last.render_ms,
         M.last.total_ms,
         M.last.w,
@@ -526,7 +562,7 @@ end
 
 function M.setup(opts)
   M.config = vim.tbl_deep_extend("force", M.config, opts or {})
-  server.python = M.config.python
+  server.binary = M.config.binary
 
   local base = vim.env.XDG_RUNTIME_DIR
   if not base or vim.fn.isdirectory(base) == 0 then
@@ -608,7 +644,7 @@ function M.setup(opts)
       end
       local opts
       if #words <= 2 then
-        opts = { "preview", "diagnostics", "export", "status", "restart" }
+        opts = { "preview", "diagnostics", "export", "status", "restart", "build" }
       elseif words[2] == "preview" or words[2] == "diagnostics" then
         opts = { "on", "off", "toggle" }
       else

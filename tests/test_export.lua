@@ -1,5 +1,5 @@
 -- Tests for :Quantikz export. Run: nvim -l tests/test_export.lua
--- They start the real renderer: $PYTHON, or the plugin's default Python.
+-- They start the real renderer: $QUANTIKZ_RENDER, or target/release/quantikz-render.
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
 vim.opt.rtp:prepend(root)
 
@@ -16,7 +16,7 @@ end
 local parser = require("quantikz-preview.parser")
 local qp = require("quantikz-preview")
 local server = require("quantikz-preview.server")
-qp.setup({ preview = false, python = vim.env.PYTHON })
+qp.setup({ preview = false, binary = vim.env.QUANTIKZ_RENDER })
 
 local dir = vim.fn.tempname()
 vim.fn.mkdir(dir, "p")

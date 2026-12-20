@@ -9,23 +9,14 @@ permissions:
 
 jobs:
   test:
-    name: nvim ${{ matrix.nvim }}, matplotlib ${{ matrix.label }}
+    name: nvim ${{ matrix.nvim }}
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.nvim == 'nightly' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # the oldest versions supported
-          - nvim: v0.10.4
-            label: "3.8"
-            pip: '"matplotlib==3.8.*" "numpy<2"'
-          - nvim: stable
-            label: latest
-            pip: matplotlib
-          - nvim: nightly
-            label: latest
-            pip: matplotlib
+        nvim: [v0.10.4, stable, nightly] # v0.10 is the oldest supported
+
     steps:
       - uses: actions/checkout@v4
 
@@ -34,18 +25,9 @@ jobs:
           neovim: true
           version: ${{ matrix.nvim }}
 
-      - uses: actions/setup-python@v5
-        id: python
-        with:
-          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install pycairo and matplotlib
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libcairo2-dev pkg-config
-          python -m pip install pycairo pillow ${{ matrix.pip }}
+      - uses: Swatinem/rust-cache@v2
 
       - name: Run tests
-        env:
-          PYTHON: ${{ steps.python.outputs.python-path }}
         run: tests/run.sh
